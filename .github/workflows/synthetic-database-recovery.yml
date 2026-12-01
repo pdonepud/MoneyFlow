@@ -1,0 +1,93 @@
+name: Synthetic database recovery
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: synthetic-database-recovery
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Verify native host and prepare private storage
+        run: |
+          set -eu
+          test "$(uname -m)" = x86_64
+          ! grep -qi microsoft /proc/sys/kernel/osrelease || exit 1
+          test -S /var/run/docker.sock
+          export DOCKER_HOST=unix:///var/run/docker.sock
+          test "$(docker version --format '{{.Client.Version}}/{{.Server.Version}}/{{.Server.Os}}')" = 28.0.4/28.0.4/linux
+          test "$(docker info --format '{{.OperatingSystem}}')" != 'Docker Desktop'
+          test "$(/usr/bin/python3 --version)" = 'Python 3.12.3'
+          [[ "$(/usr/bin/ssh -V 2>&1)" == OpenSSH_9.6p1* ]]
+          test -z "${RUNNER_DEBUG:-}"
+          umask 077
+          root=$(mktemp -d "$RUNNER_TEMP/moneyflow-drill.XXXXXXXX")
+          echo "DRILL_ROOT=$root" >> "$GITHUB_ENV"
+          mkdir "$root"/{tools,scratch,home}
+
+      - name: Verify tools and cache digest-pinned images on the disposable VM
+        working-directory: ${{ env.DRILL_ROOT }}/tools
+        run: |
+          set -eu
+          HOME="$DRILL_ROOT/home" bash "$GITHUB_WORKSPACE/scripts/database/ci_linux_tools.sh"
+          export DOCKER_HOST=unix:///var/run/docker.sock
+          pg=public.ecr.aws/supabase/postgres
+          pg_ref="$pg@sha256:0b64586fb84124b9070525a6528616594a1aa84a75d84cd4c3d43acc8de3ba92"
+          for ref in "$pg_ref" \
+            public.ecr.aws/supabase/gotrue@sha256:ba8c0c82c574756c835c696df2a2c698020cc408a42034013d3712e34de7964d \
+            public.ecr.aws/supabase/postgrest@sha256:5ce030c153500fe90ba157da4da8ba99ab51d3bc7b95e071bd0b544b67a632f7; do
+            docker pull --platform linux/amd64 "$ref"
+          done
+          # The pinned CLI launches this helper by tag. Resolve it locally to the reviewed digest.
+          docker tag "$pg_ref" "$pg:17.12.0.002"
+
+      - name: Run synthetic source, backup, isolated restore and API checks
+        working-directory: scripts/database
+        run: |
+          set -euo pipefail
+          umask 077
+          export DOCKER_HOST=unix:///var/run/docker.sock
+          inventory() {
+            docker ps -aq --no-trunc | sort
+            docker volume ls -q | sort
+            docker network ls --no-trunc -q | sort
+          }
+          inventory > "$DRILL_ROOT/before"
+          status=0
+          if ! env -i HOME="$DRILL_ROOT/home" PATH=/usr/local/bin:/usr/bin:/bin TMPDIR="$DRILL_ROOT/scratch" \
+              MONEYFLOW_SUPABASE_BIN="$DRILL_ROOT/tools/supabase" MONEYFLOW_TEST_AGE_BIN="$DRILL_ROOT/tools/age" \
+              MONEYFLOW_TEST_SUPABASE=1 MONEYFLOW_TEST_SIGNED_DRILL=1 MONEYFLOW_TEST_RECOVERED_API=1 \
+              /usr/bin/python3 -B -m unittest \
+              test_backup_recovery.ArchiveTests.test_dump_network \
+              test_backup_recovery.ArchiveTests.test_failed_export_cleans_plaintext_and_publishes_nothing \
+              test_supabase_migration.MigrationTests.test_forward_migration_with_auth_and_rest >/dev/null 2>&1; then
+            echo 'Synthetic recovery checks failed.'
+            status=1
+          fi
+          inventory > "$DRILL_ROOT/after"
+          cmp --silent "$DRILL_ROOT/before" "$DRILL_ROOT/after"
+          test -z "$(find "$DRILL_ROOT/scratch" -mindepth 1 -print -quit)"
+          exit "$status"
+
+      - name: Remove private job files
+        if: always()
+        run: |
+          if [[ -n "${DRILL_ROOT:-}" ]]; then
+            [[ "$(dirname -- "$DRILL_ROOT")" == "$RUNNER_TEMP" && "$(basename -- "$DRILL_ROOT")" == moneyflow-drill.* ]]
+            rm -rf -- "$DRILL_ROOT"
+            test ! -e "$DRILL_ROOT"
+          fi

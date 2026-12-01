@@ -19,3 +19,31 @@ coverage/
 *.env
 .sentryclirc
 .npmrc
+
+# Database recovery artifacts. Keep SQL migrations and verification scripts visible.
+*.age
+*.agekey
+*.pgdump
+*.dump
+roles.sql
+schema.sql
+data.sql
+restore.psql
+plaintext.zip
+moneyflow-dr-*/
+moneyflow-backups/
+age-identity.txt
+/scripts/database/__pycache__/
+!/supabase/migrations/
+!/supabase/migrations/*.sql
+
+# Stage A operator artifacts
+*.mf-signing-key
+*.age.manifest.json
+*.target.json
+
+# Common DR tool output (migrations remain trackable)
+*.pg_dump
+*.sql.gz
+*.sql.zst
+id_ed25519
