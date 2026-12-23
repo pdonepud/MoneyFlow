@@ -1,0 +1,69 @@
+name: Production database backup
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moneyflow-production-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.repository == 'pdonepud/MoneyFlow' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: production-backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+
+      - name: Verify pinned tools and prepare private storage
+        env:
+          MF_RUNNER_CLASS: ${{ runner.environment }}
+        run: bash scripts/database/production_runner.sh prepare
+
+      - name: Verify the independently approved policy
+        env:
+          MF_POLICY_B64: ${{ vars.MF_POLICY_V001_B64 }}
+        run: |
+          ulimit -c 0
+          exec /usr/bin/python3 -EsB scripts/database/production_backup.py policy
+
+      - name: Verify the production signing identity
+        env:
+          MF_SIGNER_B64: ${{ secrets.MF_SIGNER_V002_B64 }}
+        run: |
+          ulimit -c 0
+          exec /usr/bin/python3 -EsB scripts/database/production_backup.py signer
+
+      - name: Export, encrypt and sign
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.MF_SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.MF_SUPABASE_DB_PASSWORD }}
+        run: |
+          ulimit -c 0
+          exec /usr/bin/python3 -EsB scripts/database/production_backup.py export
+
+      - name: Upload and verify independent ciphertext readback
+        env:
+          MF_R2_ACCOUNT: ${{ vars.MF_R2_ACCOUNT_ID }}
+          MF_WRITER_ID: ${{ secrets.MF_R2_WRITER_ID }}
+          MF_WRITER_SECRET: ${{ secrets.MF_R2_WRITER_SECRET }}
+          MF_READER_ID: ${{ secrets.MF_R2_READER_ID }}
+          MF_READER_SECRET: ${{ secrets.MF_R2_READER_SECRET }}
+        run: |
+          ulimit -c 0
+          exec "$MF_ROOT/sdk/bin/python" -EsB scripts/database/production_backup.py upload
+
+      - name: Remove private storage and dump helpers
+        if: always() && env.MF_ROOT != ''
+        run: bash scripts/database/production_runner.sh cleanup
