@@ -1,5 +1,7 @@
 # MoneyFlow database backup and recovery
 
+For the manual GitHub-hosted producer, see [Production backup workflow](PRODUCTION_BACKUP_WORKFLOW.md).
+
 Use this procedure to create an encrypted logical backup and rehearse recovery in a fresh local Supabase database. A successful backup produces ciphertext and a detached signed manifest, and prints the ciphertext SHA-256. Recovery reports success only after verifying the committed completion receipt, SQL security checks and source fingerprint. Authentication and cross-account API acceptance tests follow that commit.
 
 ## Toolchain
