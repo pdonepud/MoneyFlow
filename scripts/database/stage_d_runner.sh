@@ -29,8 +29,8 @@ case "$phase" in
     checkpoint BEGIN github.event-ref
     [[ "$GITHUB_REF" == "refs/heads/$branch" && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
     checkpoint PASS github.event-ref
-    # Exercise the reviewed bootstrap with only its literal allowed test ref changed.
-    # Never override GitHub's event/ref context or patch tool or permission checks.
+    # The pinned adapter changes the allowed ref and routes Python operations
+    # to the private Noble runtime. GitHub supplies the actual event and SHA.
     checkpoint BEGIN adapter.runner-hash
     [[ "$(git hash-object "$scripts/production_runner.sh")" == b554e9149d977be5b13238b4199fe5867e8a12ee ]]
     checkpoint PASS adapter.runner-hash
@@ -41,6 +41,7 @@ case "$phase" in
     adapter=$(mktemp -d "$RUNNER_TEMP/stage-d-adapter.XXXXXXXX")
     trap 'rm -rf -- "$adapter"' EXIT
     cp -- "$scripts"/{production_docker.py,production-requirements.txt} "$adapter/"
+    cp -- "$scripts"/{stage_d_python.sh,stage_d_python.lock,stage_d_verify_python.py} "$adapter/"
     awk -v source=installer -f "$scripts/stage_d_checkpoints.awk" "$scripts/ci_linux_tools.sh" > "$adapter/ci_linux_tools.sh"
     sed "s|== refs/heads/main|== refs/heads/$branch|" "$scripts/production_runner.sh" |
       awk -v source=runner -f "$scripts/stage_d_checkpoints.awk" > "$adapter/runner.sh"
@@ -92,7 +93,7 @@ case "$phase" in
     test ! -s "$GITHUB_OUTPUT" && test ! -s "$GITHUB_STEP_SUMMARY"
     ;;
   witnesses)
-    ref=$(/usr/bin/python3 -IB -c 'import runpy,sys; print(runpy.run_path(sys.argv[1])["DIGEST"])' "$scripts/production_docker.py")
+    ref=$("$MF_ROOT/sdk/bin/python" -IB -c 'import runpy,sys; print(runpy.run_path(sys.argv[1])["DIGEST"])' "$scripts/production_docker.py")
     mkdir "$MF_ROOT/ram/witness"
     ssh-keygen -q -t ed25519 -N '' -f "$MF_ROOT/ram/witness/disposable"
     printf '%s\n' 'SELECT 42;' > "$MF_ROOT/ram/witness/synthetic.sql"

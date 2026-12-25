@@ -11,7 +11,7 @@ BEGIN {
         check(37,37,"package.download")
         check(38,38,"package.checksum")
         check(39,39,"package.extract")
-        check(40,40,"package.host-binary-match")
+        check(40,40,"package.selected-binary-match")
         check(41,41,"package.remove")
         check(45,45,"github.runner-class-os-arch")
         check(46,46,"github.debug-and-machine")
@@ -31,7 +31,7 @@ BEGIN {
         check(65,65,"tools.python")
         check(66,66,"tools.docker-client")
         check(67,67,"tools.docker-engine")
-        check(68,68,"tools.python-symlink")
+        check(68,68,"tools.private-python-symlink")
         check(69,69,"docker.client-server-version")
         check(70,70,"tools.cli-and-age")
         check(71,71,"sdk.create-venv")
@@ -61,6 +61,37 @@ BEGIN {
 }
 {
     if (NR in before) emit(before[NR])
+    # Positions are relative to the verified Stage C runner blob. Keep the
+    # original Ubuntu package download/hash/extraction/comparison, including
+    # for Python; select the private ELF as its comparison target.
+    if (source == "runner") {
+        if (NR == 40) {
+            print "  local installed=/usr/bin/$binary"
+            print "  if [[ $binary == python3.12 ]]; then installed=$MF_ROOT/python/usr/bin/python3.12.elf; fi"
+            sub("/usr/bin/\\$binary", "$installed")
+        }
+        if (NR == 65) {
+            print "  bash \"$scripts/stage_d_python.sh\" \"$MF_ROOT\""
+            print "  local python=$MF_ROOT/python/usr/bin/python3"
+        }
+        if (NR == 68) $0 = "  [[ \"$(readlink -f \"$python\")\" == \"$MF_ROOT/python/usr/bin/python3.12\" ]]"
+        if (NR == 71 || NR == 74) sub("/usr/bin/python3", "\"$python\" -ISB")
+        if (NR == 75) {
+            # Insert just the verified pip bootstrap. Ignore PYTHONHOME,
+            # PYTHONPATH, user site and the current working directory.
+            sub(/PYTHONPATH=.* -sB -m pip/, "\"$MF_ROOT/sdk/bin/python\" -IB -c 'import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module(\"pip\",run_name=\"__main__\")' \"$PWD/bootstrap\"")
+        }
+        if (NR == 80) sub("/usr/bin/python3", "\"$MF_ROOT/sdk/bin/python\"")
+    }
     print
+    if (source == "runner" && NR == 71)
+        print "  \"$MF_ROOT/sdk/bin/python\" -IB \"$scripts/stage_d_verify_python.py\" \"$MF_ROOT\" base"
+    if (source == "runner" && NR == 78) {
+        # Linux shebangs must contain an absolute, whitespace-free interpreter
+        # path and fit in the kernel's binfmt_script buffer.
+        print "  [[ $MF_ROOT =~ ^/[a-zA-Z0-9_./-]+$ && ${#MF_ROOT} -lt 220 ]]"
+        print "  sed -i \"1c#!$MF_ROOT/sdk/bin/python -IB\" \"$MF_ROOT/bin/docker\""
+        print "  \"$MF_ROOT/sdk/bin/python\" -IB \"$scripts/stage_d_verify_python.py\" \"$MF_ROOT\" sdk"
+    }
     if (NR in after) emit(after[NR])
 }
