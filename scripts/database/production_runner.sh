@@ -87,44 +87,72 @@ prepare() {
 }
 
 prepare_shared() {
+  prep_checkpoint host.identity
   [[ "$MF_RUNNER_CLASS" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+  prep_checkpoint host.ubuntu
   grep -qx 'VERSION_ID="24.04"' /etc/os-release
+  prep_checkpoint host.debug-architecture
   [[ -z "${RUNNER_DEBUG:-}" && "$(uname -m)" == x86_64 ]]
-  [[ "$(realpath "$RUNNER_TEMP")" == "$RUNNER_TEMP" && -S /var/run/docker.sock ]]
+  prep_checkpoint host.temp-path
+  [[ "$(realpath "$RUNNER_TEMP")" == "$RUNNER_TEMP" ]]
+  prep_checkpoint docker.socket
+  [[ -S /var/run/docker.sock ]]
+  prep_checkpoint host.phase-users
   phase_users_idle
   suppressed_cores
+  prep_checkpoint workspace.create
   MF_ROOT=$(mktemp -d "$RUNNER_TEMP/moneyflow-prod.XXXXXXXX")
   trap 'cleanup' EXIT
   trap 'exit 1' INT TERM
   echo "MF_ROOT=$MF_ROOT" >> "$GITHUB_ENV"
   mkdir -m 700 "$MF_ROOT"/{ram,tools,bin}
+  prep_checkpoint swap.disable
   sudo swapoff -a
+  prep_checkpoint swap.inventory
   [[ "$(wc -l < /proc/swaps)" -eq 1 ]]
+  prep_checkpoint tmpfs.mount
   sudo mount -t tmpfs -o "noswap,nodev,nosuid,noexec,size=2048m,mode=0700,uid=$(id -u),gid=$(id -g)" tmpfs "$MF_ROOT/ram"
+  prep_checkpoint tmpfs.type
   [[ "$(findmnt -n -o FSTYPE --mountpoint "$MF_ROOT/ram")" == tmpfs ]]
+  prep_checkpoint tmpfs.owner-mode
   [[ "$(stat -c '%a:%u' "$MF_ROOT/ram")" == "700:$(id -u)" ]]
+  prep_checkpoint tmpfs.noswap
   [[ ",$(findmnt -no OPTIONS --mountpoint "$MF_ROOT/ram")," == *,noswap,* ]]
+  prep_checkpoint workspace.layout
   mkdir -m 700 -p "$MF_ROOT"/ram/{home,upload-home,scratch,objects,work/supabase}
   cd "$MF_ROOT/tools"
   local ubuntu=https://snapshot.ubuntu.com/ubuntu/20261223T000000Z/pool/main
   local docker=https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64
+  prep_checkpoint tool.ssh-keygen
   check_package "$ubuntu/o/openssh/openssh-client_9.6p1-3ubuntu13.20_amd64.deb" 5fb4429e9eff60a5b4ddb68ccf0c46ee67066b445794ede5fe181e64c4a8b795 ssh-keygen
+  prep_checkpoint tool.docker-cli
   check_package "$docker/docker-ce-cli_28.0.4-1~ubuntu.24.04~noble_amd64.deb" b1069d84a0b4d9ecb196df7890e0aa872a738c227403507d0e9cb5aa7ce1568f docker
+  prep_checkpoint tool.dockerd
   check_package "$docker/docker-ce_28.0.4-1~ubuntu.24.04~noble_amd64.deb" fd13d5ecb1e6019ed7ecb6c10b9df67e21ccac7c99906fc95111e8c43e9f2113 dockerd
   local daemon listeners
+  prep_checkpoint docker.daemon-pid
   daemon=$(systemctl show -p MainPID --value docker.service)
   [[ "$daemon" =~ ^[1-9][0-9]*$ ]]
+  prep_checkpoint docker.live-binary
   sudo -n cmp -s "/proc/$daemon/exe" /usr/bin/dockerd
+  prep_checkpoint docker.listeners
   listeners=$(sudo -n ss -H -lntp)
   [[ "$listeners" != *'"dockerd"'* ]]
+  prep_checkpoint docker.version
   [[ "$(/usr/bin/docker version --format '{{.Client.Version}}/{{.Server.Version}}/{{.Server.Os}}')" == 28.0.4/28.0.4/linux ]]
+  prep_checkpoint tool.supabase-age
   HOME="$MF_ROOT/ram/home" bash "$scripts/ci_linux_tools.sh"
+  prep_checkpoint tool.python
   bash "$scripts/production_python.sh" "$MF_ROOT"
+  prep_checkpoint image.reference
   local ref
   ref=$("$MF_ROOT/sdk/bin/python" -IB -c 'import runpy,sys; print(runpy.run_path(sys.argv[1])["DIGEST"])' "$scripts/production_docker.py")
+  prep_checkpoint image.pull
   /usr/bin/docker pull --platform linux/amd64 "$ref"
+  prep_checkpoint image.platform
   [[ "$(/usr/bin/docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref")" == linux/amd64 ]]
   cd "$GITHUB_WORKSPACE"
+  prep_checkpoint runtime.seal
   seal
   trap - EXIT INT TERM
 }

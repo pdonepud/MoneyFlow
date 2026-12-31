@@ -1,16 +1,31 @@
 # Sourced by trusted launcher and cleanup shell on the dedicated runner.
+# The secretless preparation harness overrides this builtin-only hook.
+prep_checkpoint() { :; }
+
 safe_core_policy() {
-  [[ "$1" == core && "$2" == 0 && "$3" == 0 && "$4" == 0 ]]
+  prep_checkpoint core.pattern
+  [[ "$1" == core ]] || return 1
+  prep_checkpoint core.shell-limits
+  [[ "$2" == 0 && "$3" == 0 ]] || return 1
+  prep_checkpoint core.crash-kernel
+  [[ "$4" == 0 ]]
 }
 
 suppressed_cores() {
   local pattern crash name ids pid limits
+  prep_checkpoint core.read-pattern
   IFS= read -r pattern < /proc/sys/kernel/core_pattern || return 1
+  prep_checkpoint core.read-crash
   IFS= read -r crash < /sys/kernel/kexec_crash_loaded || return 1
   safe_core_policy "$pattern" "$(ulimit -Sc)" "$(ulimit -Hc)" "$crash" || return 1
   # These already-running host processes participate in the initial GitHub or
   # Docker handoff. Child service limits do not constrain their own dumps.
   for name in 'Runner[.]Worker' dockerd containerd; do
+    case "$name" in
+      'Runner[.]Worker') prep_checkpoint core.runner-worker ;;
+      dockerd) prep_checkpoint core.dockerd ;;
+      containerd) prep_checkpoint core.containerd ;;
+    esac
     ids=$(pgrep -x "$name") || return 1
     while IFS= read -r pid; do
       [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1

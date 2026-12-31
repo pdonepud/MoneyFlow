@@ -3,7 +3,16 @@
 set -euo pipefail
 umask 077
 here=$(cd "$(dirname "$0")" && pwd -P)
+if [[ "$1" == prepare ]]; then
+  source "$here/prepare_report.sh"
+  report_preparation bash "$0" prepare-checked
+  exit
+fi
 source "$here/../production_runner.sh"
+if [[ "$1" == prepare-checked ]]; then
+  prep_checkpoint() { printf 'MF_PREP %s\n' "$1"; }
+  prep_checkpoint event.ref
+fi
 [[ "$GITHUB_REPOSITORY" == pdonepud/MoneyFlow && "$GITHUB_EVENT_NAME" == workflow_dispatch &&
    "$GITHUB_REF" == refs/heads/feature/disposable-sealed-backup-acceptance &&
    "$GITHUB_SHA" == "$(git rev-parse HEAD)" ]]
@@ -47,20 +56,29 @@ cleanup_fixture_mounts() {
 }
 
 case "$1" in
-  prepare)
+  prepare-checked)
+    prep_checkpoint event.sha
     [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" ]]
+    prep_checkpoint inventory.directory
     ACCEPTANCE_BASE=$(mktemp -d "$RUNNER_TEMP/mf-evidence.XXXXXXXX")
     echo "ACCEPTANCE_BASE=$ACCEPTANCE_BASE" >> "$GITHUB_ENV"
+    prep_checkpoint inventory.docker
     inventory > "$ACCEPTANCE_BASE/inventory"
+    prep_checkpoint host.capacity
     printf 'Kernel %s; vCPUs %s; ' "$(uname -r)" "$(nproc)"
     awk '/^MemAvailable:/{print "available memory", $2, $3}' /proc/meminfo
     df -B1 --output=avail "$RUNNER_TEMP"
     prepare_shared
+    prep_checkpoint fixture.namespace
     readlink /proc/self/ns/net > "$MF_ROOT/control/host-net"
     mkdir -m 700 "$MF_ROOT/fixture"
+    prep_checkpoint fixture.mount
     sudo -n mount -t tmpfs -o "noswap,nodev,nosuid,noexec,size=512m,mode=0700,uid=$(id -u),gid=$(id -g)" tmpfs "$MF_ROOT/fixture"
+    prep_checkpoint fixture.noswap
     [[ ",$(findmnt -no OPTIONS --mountpoint "$MF_ROOT/fixture")," == *,noswap,* ]]
+    prep_checkpoint fixture.image-ref
     auth=$(/usr/bin/python3 -IB -c 'import sys;sys.path.insert(0,sys.argv[1]);import recovery_target;print(recovery_target.AUTH)' "$scripts")
+    prep_checkpoint fixture.image-pull
     /usr/bin/docker pull --platform linux/amd64 "$auth" >/dev/null
     ;;
   negatives)

@@ -171,6 +171,50 @@ class ProtocolTests(unittest.TestCase):
 
 
 class SealTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "requires Bash")
+    def test_hosted_prepare_ref_rejection_redacts_environment(self):
+        sentinel = "disposable-diagnostic-marker"
+        run = subprocess.run(["bash", SCRIPTS / "hosted_acceptance/run.sh", "prepare"],
+                             env=dict(PATH="/usr/bin:/bin", GITHUB_REPOSITORY=sentinel),
+                             capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(run.stdout.splitlines(), ["checkpoint event.ref"])
+        self.assertEqual(run.stderr.splitlines(), ["failed event.ref check_unsatisfied_or_unavailable"])
+
+    @unittest.skipUnless(os.name == "posix", "requires Bash")
+    def test_hosted_prepare_diagnostic_order_redaction_and_exit_status(self):
+        # Assemble the sequence from the actual call sites, independently of
+        # the reporter allowlist. Core policy is called between reads and services.
+        import re
+        def labels(source):
+            return re.findall(r"\bprep_checkpoint ([a-z][a-z.-]*)", source)
+        harness = labels((SCRIPTS / "hosted_acceptance/run.sh").read_text())
+        shared = labels((SCRIPTS / "production_runner.sh").read_text())
+        lifecycle = (SCRIPTS / "production_lifecycle.sh").read_text()
+        policy, checks = lifecycle.split("suppressed_cores() {")
+        reads, services = checks.split('  safe_core_policy ', 1)
+        i = shared.index("workspace.create")
+        sequence = harness[:5] + shared[:i] + labels(reads) + labels(policy) + labels(services) + shared[i:] + harness[5:]
+        reporter = SCRIPTS / "hosted_acceptance/prepare_report.sh"
+        child = """set -eu
+status=$1; shift
+for label; do printf 'MF_PREP %s\\n' "$label"; done
+echo disposable-output-marker
+echo disposable-error-marker >&2
+exit "$status"
+"""
+        for count, status in [(n, 23) for n in range(1, len(sequence)+1)] + [(len(sequence), 0), (1, 0)]:
+            with self.subTest(count=count, status=status):
+                result = subprocess.run(["bash", "-c", 'set -euo pipefail; source "$1"; shift; report_preparation "$@"',
+                                         "test", reporter, "bash", "-c", child, "child", str(status), *sequence[:count]],
+                                        capture_output=True, text=True)
+                complete = status == 0 and count == len(sequence)
+                self.assertEqual(result.returncode, 0 if complete else status or 1)
+                expected = ["checkpoint " + label for label in sequence[:count]]
+                self.assertEqual(result.stdout.splitlines(), expected + (["preparation verified"] if complete else []))
+                reason = "check_unsatisfied_or_unavailable" if status else "checkpoint_sequence_incomplete"
+                self.assertEqual(result.stderr.splitlines(), [] if complete else [f"failed {sequence[count-1]} {reason}"])
+
     @unittest.skipUnless(os.name == "posix", "requires Linux launcher")
     def test_core_collectors_and_nonzero_limits_fail_closed(self):
         for pattern, soft, hard, crash, accepted in (
