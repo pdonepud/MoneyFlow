@@ -88,6 +88,39 @@ class TransferTests(unittest.TestCase):
             self.download()
         self.assertEqual(list(self.output.parent.iterdir()), [])
 
+    def test_recovery_uses_published_fixture_objects_and_independent_digest(self):
+        from hosted_acceptance.store import Store
+        base = r2.location("completed", "b"*32)
+        write_pair, read_pair = ("writer", "fake-write"), ("reader", "fake-read")
+        store = Store(write_pair, read_pair)
+        blob, record = base + r2.ARCHIVE, base + r2.RECORD
+        original = {blob: self.input.read_bytes(), record: provenance.sidecar(self.input).read_bytes()}
+        self.input.unlink()
+        provenance.sidecar(self.input).unlink()
+        for fault in ("missing record", "missing blob", "altered record", "substituted blob", "wrong digest", "valid"):
+            with self.subTest(fault=fault):
+                store.objects = original.copy()
+                if fault == "missing record": del store.objects[record]
+                if fault == "missing blob": del store.objects[blob]
+                if fault == "altered record":
+                    obj = json.loads(store.objects[record])
+                    obj["record"]["source"] = "local:other"
+                    store.objects[record] = provenance.canonical(obj)
+                if fault == "substituted blob": store.objects[blob] = b"unrelated ciphertext"
+                def retrieve():
+                    r2.transfer(None, store.reader(read_pair), base, self.output, self.policy,
+                                "0"*64 if fault == "wrong digest" else self.sha)
+                if fault == "valid":
+                    retrieve()
+                    self.assertEqual(store.events[-2:], [("get", record), ("get", blob)])
+                    self.assertEqual(self.output.read_bytes(), original[blob])
+                else:
+                    with self.assertRaises((KeyError, archive.DrillError)):
+                        retrieve()
+                    self.assertEqual(list(self.output.parent.iterdir()), [])
+        with self.assertRaises(ValueError):
+            store.reader(write_pair).get_object(Bucket=r2.BUCKET, Key=blob)
+
     def test_wrong_prefix(self):
         for prefix in ["other", "synthetic/../completed", "another-bucket/synthetic"]:
             with self.assertRaises(archive.DrillError):

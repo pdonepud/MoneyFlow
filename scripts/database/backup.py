@@ -66,6 +66,12 @@ def fingerprint(cli, target, workdir, env):
 
 
 def create(args):
+    def publish(encrypted, output, checksum, policy, started, finished):
+        provenance.publish(encrypted, output, checksum, policy, args.signing_key, started, finished)
+    return export_ciphertext(args, publish)
+
+
+def export_ciphertext(args, publish):
     recipient = recipient_key(os.environ.get("MONEYFLOW_AGE_RECIPIENT"))
     output = external(args.output)
     if output.suffix != ".age" or not output.parent.is_dir() or output.exists():
@@ -140,7 +146,7 @@ def create(args):
         with private_temp(output.parent) as publish_dir:
             encrypted = Path(publish_dir) / "backup.age"
             checksum = seal(stage, encrypted, recipient, age, before)
-            provenance.publish(encrypted, output, checksum, policy, args.signing_key, started, finished)
+            publish(encrypted, output, checksum, policy, started, finished)
         return checksum
 
 

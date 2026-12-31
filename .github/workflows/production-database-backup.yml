@@ -36,22 +36,28 @@ jobs:
           MF_POLICY_B64: ${{ vars.MF_POLICY_V001_B64 }}
         run: |
           ulimit -c 0
-          exec /usr/bin/python3 -EsB scripts/database/production_backup.py policy
+          exec /bin/bash -p scripts/database/production_phase.sh policy
 
       - name: Verify the production signing identity
         env:
+          MF_POLICY_B64: ${{ vars.MF_POLICY_V001_B64 }}
           MF_SIGNER_B64: ${{ secrets.MF_SIGNER_V002_B64 }}
         run: |
           ulimit -c 0
-          exec /usr/bin/python3 -EsB scripts/database/production_backup.py signer
+          exec /bin/bash -p scripts/database/production_phase.sh signer
 
-      - name: Export, encrypt and sign
+      - name: Export and encrypt
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.MF_SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.MF_SUPABASE_DB_PASSWORD }}
         run: |
           ulimit -c 0
-          exec /usr/bin/python3 -EsB scripts/database/production_backup.py export
+          exec /bin/bash -p scripts/database/production_phase.sh export
+
+      - name: Sign the frozen ciphertext after verified broker shutdown
+        run: |
+          ulimit -c 0
+          exec /bin/bash -p scripts/database/production_phase.sh sign
 
       - name: Upload and verify independent ciphertext readback
         env:
@@ -62,7 +68,7 @@ jobs:
           MF_READER_SECRET: ${{ secrets.MF_R2_READER_SECRET }}
         run: |
           ulimit -c 0
-          exec "$MF_ROOT/sdk/bin/python" -EsB scripts/database/production_backup.py upload
+          exec /bin/bash -p scripts/database/production_phase.sh upload
 
       - name: Remove private storage and dump helpers
         if: always() && env.MF_ROOT != ''

@@ -26,7 +26,10 @@ def policy_at(path, archive):
     path = external(path)
     if path.parent == archive.parent:
         raise DrillError("Keep the trusted policy separate from backup storage")
-    policy = read_json(path)
+    return validate_policy(read_json(path))
+
+
+def validate_policy(policy):
     if set(policy) != {"source", "recipient", "producer_key"} or not all(isinstance(v, str) for v in policy.values()):
         raise DrillError("Invalid trust policy fields")
     if not re.fullmatch(r"(local:[a-z0-9][a-z0-9_-]{0,62}|supabase:[a-z]{20})", policy["source"]):
@@ -45,12 +48,7 @@ def canonical(record):
     return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
-def verify(envelope, checksum, policy, stage):
-    if set(envelope) != {"record", "signature"}:
-        raise DrillError("Signed manifest required")
-    record = envelope["record"]
-    if not isinstance(record, dict) or not isinstance(envelope["signature"], str):
-        raise DrillError("Invalid signed record")
+def validate_record(record, checksum, policy):
     fields = {"source", "recipient", "format", "created_utc", "ciphertext_sha256"}
     version = record.get("format")
     if version == FORMAT:
@@ -66,6 +64,15 @@ def verify(envelope, checksum, policy, stage):
     if version == FORMAT and (record["consistency"] != CONSISTENCY or not
             utc(record["export_started_utc"]) <= utc(record["export_finished_utc"]) <= timestamp):
         raise DrillError("Invalid signed export window")
+
+
+def verify(envelope, checksum, policy, stage):
+    if set(envelope) != {"record", "signature"}:
+        raise DrillError("Signed manifest required")
+    record = envelope["record"]
+    if not isinstance(record, dict) or not isinstance(envelope["signature"], str):
+        raise DrillError("Invalid signed record")
+    validate_record(record, checksum, policy)
     allowed = stage / "allowed_signers"
     allowed.write_text(PRINCIPAL + " " + policy["producer_key"] + "\n", encoding="ascii")
     sig = stage / "verify.sig"
@@ -77,17 +84,27 @@ def verify(envelope, checksum, policy, stage):
              "-f", allowed, "-s", sig], stdin=stream)
 
 
-def publish(encrypted, output, checksum, policy, signing_key, started, finished):
-    record = dict(source=policy["source"], recipient=policy["recipient"], format=FORMAT,
+def make_record(checksum, policy, started, finished):
+    return dict(source=policy["source"], recipient=policy["recipient"], format=FORMAT,
                   export_started_utc=started, export_finished_utc=finished, consistency=CONSISTENCY,
                   created_utc=datetime.now(timezone.utc).isoformat(), ciphertext_sha256=checksum)
+
+
+def sign_record(record, checksum, policy, signing_key, stage):
+    validate_record(record, checksum, policy)
+    msg = stage / "record"
+    msg.write_bytes(canonical(record))
+    run(["ssh-keygen", "-Y", "sign", "-f", private_key(signing_key), "-n", NAMESPACE, msg])
+    env = dict(record=record, signature=base64.b64encode((stage / "record.sig").read_bytes()).decode("ascii"))
+    verify(env, checksum, policy, stage)
+    return env
+
+
+def publish(encrypted, output, checksum, policy, signing_key, started, finished):
+    record = make_record(checksum, policy, started, finished)
     with private_temp(output.parent) as tmp:
         stage = Path(tmp)
-        msg = stage / "record"
-        msg.write_bytes(canonical(record))
-        run(["ssh-keygen", "-Y", "sign", "-f", private_key(signing_key), "-n", NAMESPACE, msg])
-        env = dict(record=record, signature=base64.b64encode((stage / "record.sig").read_bytes()).decode("ascii"))
-        verify(env, checksum, policy, stage)
+        env = sign_record(record, checksum, policy, signing_key, stage)
         envelope = stage / "manifest.json"
         envelope.write_bytes(canonical(env))
         manifest = sidecar(output)
