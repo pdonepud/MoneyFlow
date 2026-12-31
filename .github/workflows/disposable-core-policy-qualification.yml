@@ -1,0 +1,92 @@
+name: Disposable core policy qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Full reviewed disposable commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    if: >-
+      github.repository == 'pdonepud/MoneyFlow' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/feature/disposable-sealed-backup-acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify dispatch before checkout
+        shell: bash
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REPOSITORY" != pdonepud/MoneyFlow ||
+                "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+                "$GITHUB_REF" != refs/heads/feature/disposable-sealed-backup-acceptance ||
+                ! "$REVIEWED_SHA" =~ ^[a-f0-9]{40}$ || "$REVIEWED_SHA" != "$GITHUB_SHA" ]]; then
+            echo 'qualification blocked: dispatch_identity_mismatch'
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Qualify crash suppression without credentials
+        id: qualify
+        shell: bash
+        env:
+          MF_RUNNER_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$MF_RUNNER_CLASS/$RUNNER_OS/$RUNNER_ARCH" == github-hosted/Linux/X64 && -z "${RUNNER_DEBUG:-}" ]]
+          ulimit -c 0
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          mount_token=$(sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/nonexistent \
+            /usr/bin/python3 -IBS .github/runner-qualification/core_policy.py \
+            mount-token "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT")
+          [[ "$mount_token" =~ ^[a-f0-9]{64}$ ]]
+          printf 'mount_token=%s\n' "$mount_token" >> "$GITHUB_OUTPUT"
+          exec sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/nonexistent \
+            /usr/bin/python3 -IBS .github/runner-qualification/core_policy.py \
+            qualify "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$mount_token"
+      - name: Independently check owned-resource absence
+        id: cleanup
+        if: always() && steps.qualify.outcome != 'skipped' && steps.qualify.outcome != ''
+        timeout-minutes: 1
+        shell: bash
+        env:
+          MF_RUNNER_CLASS: ${{ runner.environment }}
+          QUALIFICATION_OUTCOME: ${{ steps.qualify.outcome }}
+          EXPECTED_MOUNTS: ${{ steps.qualify.outputs.mount_token }}
+        run: |
+          set -euo pipefail
+          [[ "$MF_RUNNER_CLASS/$RUNNER_OS/$RUNNER_ARCH" == github-hosted/Linux/X64 && -z "${RUNNER_DEBUG:-}" ]]
+          ulimit -c 0
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          if [[ "$QUALIFICATION_OUTCOME" != success ]]; then
+            echo 'owned-resource absence alone cannot verify cleanup execution after an interrupted or failed qualification'
+          fi
+          exec sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/nonexistent \
+            /usr/bin/python3 -IBS .github/runner-qualification/core_policy.py \
+            verify "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$EXPECTED_MOUNTS"
+      - name: Require complete qualification evidence
+        if: always()
+        shell: bash
+        env:
+          QUALIFICATION_OUTCOME: ${{ steps.qualify.outcome }}
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "$QUALIFICATION_OUTCOME/$CLEANUP_OUTCOME" != success/success ]]; then
+            echo 'qualification blocked: incomplete_qualification_or_cleanup'
+            exit 1
+          fi
+          echo 'qualification and independent cleanup verified'
