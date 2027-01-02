@@ -1,0 +1,65 @@
+# Draft only. If separately approved, install this at the already registered
+# .github/workflows/synthetic-database-recovery.yml path on the disposable
+# branch ONLY, never main. Do not publish or dispatch by copying this comment.
+name: Disposable native PostgreSQL 16 smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Full independently reviewed disposable commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: disposable-native-exporter-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: >-
+      github.repository == 'pdonepud/MoneyFlow' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/feature/disposable-native-exporter-smoke' &&
+      github.sha == inputs.reviewed_sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify dispatch identity
+        shell: bash
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          MF_RUNNER_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == pdonepud/MoneyFlow ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_REF" == refs/heads/feature/disposable-native-exporter-smoke ]]
+          [[ "$REVIEWED_SHA" =~ ^[a-f0-9]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$MF_RUNNER_CLASS/$RUNNER_OS/$RUNNER_ARCH" == github-hosted/Linux/X64 ]]
+          [[ -z "${RUNNER_DEBUG:-}" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify immutable checkout and run local-only guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          cd native-exporter-prototype
+          env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C /usr/bin/python3 -Bs -m unittest -v
+      - name: Execute native recipes and restore synthetic fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          cd native-exporter-prototype
+          env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C /usr/bin/python3 -Bs native_smoke.py
