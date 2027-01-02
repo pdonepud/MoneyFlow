@@ -1,0 +1,25 @@
+{
+  "data": {
+    "options": {
+      "EXCLUDED_SCHEMAS": "information_schema|pg_*|graphql|graphql_public|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault|etl|extensions|pgbouncer|realtime|supabase_migrations|_analytics|_realtime|_supavisor",
+      "EXTRA_FLAGS": "--exclude-table \"storage\".\"buckets_vectors\" --exclude-table \"storage\".\"vector_indexes\"",
+      "INCLUDED_SCHEMAS": "*"
+    },
+    "script_sha256": "c943c7a926122ea0649ddd4bf9b8fb9b12bed23ac9f33da0b489ac83e687d241"
+  },
+  "role": {
+    "options": {
+      "ALLOWED_CONFIGS": "pgaudit.*|pgrst.*|session_replication_role|statement_timeout|track_io_timing",
+      "EXTRA_SED": "/^--/d",
+      "RESERVED_ROLES": "anon|authenticated|authenticator|cli_login_.*|dashboard_user|pgbouncer|postgres|service_role|supabase_.*|pgsodium_keyholder|pgsodium_keyiduser|pgsodium_keymaker|pgtle_admin"
+    },
+    "script_sha256": "37a5b66b5edc390c44804e1eb4a0bc8e26cf2fdaad81becb81059c3a94a04e81"
+  },
+  "schema": {
+    "options": {
+      "EXCLUDED_SCHEMAS": "information_schema|pg_*|_analytics|_realtime|_supavisor|auth|etl|extensions|pgbouncer|realtime|storage|supabase_functions|supabase_migrations|cron|dbdev|graphql|graphql_public|net|pgmq|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault",
+      "EXTRA_SED": "/^--/d"
+    },
+    "script_sha256": "5cd57189f6565ddf651ff149995398a4c9b1971ca34a0093a77c011a41f21d64"
+  }
+}

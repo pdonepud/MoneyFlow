@@ -1,7 +1,5 @@
-# Draft only. If separately approved, install this at the already registered
-# .github/workflows/synthetic-database-recovery.yml path on the disposable
-# branch ONLY, never main. Do not publish or dispatch by copying this comment.
-name: Disposable native PostgreSQL 16 smoke
+# Publish only on feature/disposable-native-pg17-smoke after separate approval.
+name: Disposable native PostgreSQL 17.12 smoke
 
 on:
   workflow_dispatch:
@@ -15,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: disposable-native-exporter-smoke
+  group: disposable-native-pg17-smoke
   cancel-in-progress: false
 
 jobs:
@@ -23,12 +21,11 @@ jobs:
     if: >-
       github.repository == 'pdonepud/MoneyFlow' &&
       github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/feature/disposable-native-exporter-smoke' &&
-      github.sha == inputs.reviewed_sha
+      github.ref == 'refs/heads/feature/disposable-native-pg17-smoke'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
-      - name: Verify dispatch identity
+      - name: Verify dispatch identity before checkout
         shell: bash
         env:
           REVIEWED_SHA: ${{ inputs.reviewed_sha }}
@@ -37,7 +34,7 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == pdonepud/MoneyFlow ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
-          [[ "$GITHUB_REF" == refs/heads/feature/disposable-native-exporter-smoke ]]
+          [[ "$GITHUB_REF" == refs/heads/feature/disposable-native-pg17-smoke ]]
           [[ "$REVIEWED_SHA" =~ ^[a-f0-9]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
           [[ "$MF_RUNNER_CLASS/$RUNNER_OS/$RUNNER_ARCH" == github-hosted/Linux/X64 ]]
           [[ -z "${RUNNER_DEBUG:-}" ]]
@@ -47,19 +44,42 @@ jobs:
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Verify immutable checkout and run local-only guards
+      - name: Verify checkout and run offline Python guards
         shell: bash
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           [[ -z "$(git status --porcelain --untracked-files=all)" ]]
-          cd native-exporter-prototype
+          cd native-pg17-prototype
           env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C /usr/bin/python3 -Bs -m unittest -v
-      - name: Execute native recipes and restore synthetic fixture
+      - name: Verify PGDG payload and run synthetic compatibility test
         shell: bash
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           [[ -z "$(git status --porcelain --untracked-files=all)" ]]
-          cd native-exporter-prototype
-          env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C /usr/bin/python3 -Bs native_smoke.py
+          cd native-pg17-prototype
+          umask 077
+          scratch="$(/usr/bin/mktemp -d /tmp/mf-pg17-tools.XXXXXXXX)"
+          retain=0
+          cleanup_payload() {
+            result=$?
+            trap - EXIT
+            if [[ "$retain" == 1 ]]; then
+              printf '%s\n' 'PGDG payload retained because native execution was unsuccessful or cleanup unverified'
+            elif [[ "$scratch" =~ ^/tmp/mf-pg17-tools\.[a-zA-Z0-9]{8}$ && ! -L "$scratch" && -d "$scratch" ]] &&
+                 /usr/bin/rm -r -- "$scratch" && [[ ! -e "$scratch" && ! -L "$scratch" ]]; then
+              printf '%s\n' 'PGDG payload workspace removed'
+            else
+              printf '%s\n' 'PGDG payload cleanup unverified' >&2
+              exit 1
+            fi
+            exit "$result"
+          }
+          trap cleanup_payload EXIT
+          env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C \
+            /usr/bin/timeout --kill-after=5s 180s /usr/bin/python3 -Bs pgdg_prepare.py "$scratch"
+          retain=1
+          env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C \
+            /usr/bin/timeout --signal=INT --kill-after=40s 300s /usr/bin/python3 -Bs native_smoke.py "$scratch/payload"
+          retain=0

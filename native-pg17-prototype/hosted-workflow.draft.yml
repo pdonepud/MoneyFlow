@@ -1,0 +1,85 @@
+# Publish only on feature/disposable-native-pg17-smoke after separate approval.
+name: Disposable native PostgreSQL 17.12 smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Full independently reviewed disposable commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: disposable-native-pg17-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: >-
+      github.repository == 'pdonepud/MoneyFlow' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/feature/disposable-native-pg17-smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify dispatch identity before checkout
+        shell: bash
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          MF_RUNNER_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == pdonepud/MoneyFlow ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_REF" == refs/heads/feature/disposable-native-pg17-smoke ]]
+          [[ "$REVIEWED_SHA" =~ ^[a-f0-9]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$MF_RUNNER_CLASS/$RUNNER_OS/$RUNNER_ARCH" == github-hosted/Linux/X64 ]]
+          [[ -z "${RUNNER_DEBUG:-}" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify checkout and run offline Python guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          cd native-pg17-prototype
+          env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C /usr/bin/python3 -Bs -m unittest -v
+      - name: Verify PGDG payload and run synthetic compatibility test
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          cd native-pg17-prototype
+          umask 077
+          scratch="$(/usr/bin/mktemp -d /tmp/mf-pg17-tools.XXXXXXXX)"
+          retain=0
+          cleanup_payload() {
+            result=$?
+            trap - EXIT
+            if [[ "$retain" == 1 ]]; then
+              printf '%s\n' 'PGDG payload retained because native execution was unsuccessful or cleanup unverified'
+            elif [[ "$scratch" =~ ^/tmp/mf-pg17-tools\.[a-zA-Z0-9]{8}$ && ! -L "$scratch" && -d "$scratch" ]] &&
+                 /usr/bin/rm -r -- "$scratch" && [[ ! -e "$scratch" && ! -L "$scratch" ]]; then
+              printf '%s\n' 'PGDG payload workspace removed'
+            else
+              printf '%s\n' 'PGDG payload cleanup unverified' >&2
+              exit 1
+            fi
+            exit "$result"
+          }
+          trap cleanup_payload EXIT
+          env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C \
+            /usr/bin/timeout --kill-after=5s 180s /usr/bin/python3 -Bs pgdg_prepare.py "$scratch"
+          retain=1
+          env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C \
+            /usr/bin/timeout --signal=INT --kill-after=40s 300s /usr/bin/python3 -Bs native_smoke.py "$scratch/payload"
+          retain=0

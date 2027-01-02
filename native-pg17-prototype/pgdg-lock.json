@@ -1,0 +1,123 @@
+{
+  "architecture": "amd64",
+  "elf": {
+    "usr/lib/postgresql/17/bin/initdb": {
+      "interpreter": [
+        "/lib64/ld-linux-x86-64.so.2"
+      ],
+      "needed": [
+        "libpq.so.5",
+        "libicuuc.so.74",
+        "libc.so.6"
+      ],
+      "package": "postgresql-17",
+      "sha256": "2e09a94d13acb7d0032671d50f9b4c2709b81ed2495ad9a2d12e41cf2acd8c42"
+    },
+    "usr/lib/postgresql/17/bin/pg_dump": {
+      "interpreter": [
+        "/lib64/ld-linux-x86-64.so.2"
+      ],
+      "needed": [
+        "libpq.so.5",
+        "libzstd.so.1",
+        "liblz4.so.1",
+        "libcrypto.so.3",
+        "libz.so.1",
+        "libc.so.6"
+      ],
+      "package": "postgresql-client-17",
+      "sha256": "d780fa3ff9feda48ba44be83f9ad53e83ed3d25f0604a0375ae550289b79b9ae"
+    },
+    "usr/lib/postgresql/17/bin/pg_dumpall": {
+      "interpreter": [
+        "/lib64/ld-linux-x86-64.so.2"
+      ],
+      "needed": [
+        "libpq.so.5",
+        "libcrypto.so.3",
+        "libc.so.6"
+      ],
+      "package": "postgresql-client-17",
+      "sha256": "763f5f398677655daa6fa1e4da6846840820bd9c3f86ead0c6e5b30b8b1fe938"
+    },
+    "usr/lib/postgresql/17/bin/postgres": {
+      "interpreter": [
+        "/lib64/ld-linux-x86-64.so.2"
+      ],
+      "needed": [
+        "libzstd.so.1",
+        "liblz4.so.1",
+        "libxml2.so.2",
+        "libpam.so.0",
+        "libssl.so.3",
+        "libcrypto.so.3",
+        "libgssapi_krb5.so.2",
+        "libz.so.1",
+        "libm.so.6",
+        "libldap.so.2",
+        "libicui18n.so.74",
+        "libicuuc.so.74",
+        "libsystemd.so.0",
+        "libc.so.6"
+      ],
+      "package": "postgresql-17",
+      "sha256": "1d0518b561093b7245c38e223be6ac7cb2ea7f01a44aa284b53dba48a23d0ad4"
+    },
+    "usr/lib/postgresql/17/bin/psql": {
+      "interpreter": [
+        "/lib64/ld-linux-x86-64.so.2"
+      ],
+      "needed": [
+        "libpq.so.5",
+        "libreadline.so.8",
+        "libm.so.6",
+        "libc.so.6"
+      ],
+      "package": "postgresql-client-17",
+      "sha256": "bea438d5b1fd9092ca2703fce0a4bf284c22fb6dcc7d41d1ad32a09d50076044"
+    },
+    "usr/lib/x86_64-linux-gnu/libpq.so.5.18": {
+      "interpreter": [],
+      "needed": [
+        "libssl.so.3",
+        "libcrypto.so.3",
+        "libgssapi_krb5.so.2",
+        "libldap.so.2",
+        "libc.so.6"
+      ],
+      "package": "libpq5",
+      "sha256": "c223559f65f0b94f5d16740a3ff567041bd98fc8e61291513fa4833166644eac"
+    }
+  },
+  "key_fingerprint": "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8",
+  "key_sha256": "0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76",
+  "packages": {
+    "libpq5": {
+      "Architecture": "amd64",
+      "Depends": "libc6 (>= 2.38), libgssapi-krb5-2 (>= 1.17), libldap2 (>= 2.6.2), libssl3t64 (>= 3.0.0)",
+      "Filename": "pool/main/p/postgresql-18/libpq5_18.7-1.pgdg24.04+2_amd64.deb",
+      "SHA256": "c982d16d81c3dacba5b85797af37c5e6b34a73e20ddbbf41a61098276db53a3d",
+      "Size": "265004",
+      "Version": "18.7-1.pgdg24.04+2"
+    },
+    "postgresql-17": {
+      "Architecture": "amd64",
+      "Depends": "locales | locales-all, postgresql-client-17, postgresql-common (>= 252~), ssl-cert, tzdata, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libgssapi-krb5-2 (>= 1.14+dfsg), libicu74 (>= 74.1-1~), libldap2 (>= 2.6.2), libllvm19, liblz4-1 (>= 0.0~r130), libpam0g (>= 0.99.7.1), libpq5 (>= 17~~), libselinux1 (>= 3.1~), libssl3t64 (>= 3.0.0), libstdc++6 (>= 5.2), libsystemd0, libuuid1 (>= 2.16), libxml2 (>= 2.7.4), libxslt1.1 (>= 1.1.25), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/p/postgresql-17/postgresql-17_17.12-1.pgdg24.04+1_amd64.deb",
+      "SHA256": "b514c145a5bab6a984ffb9c457f590fce79d574a68e7b8672c6511030f803428",
+      "Size": "17053408",
+      "Version": "17.12-1.pgdg24.04+1"
+    },
+    "postgresql-client-17": {
+      "Architecture": "amd64",
+      "Depends": "libpq5 (>= 17.12), postgresql-client-common (>= 182~), sensible-utils, libc6 (>= 2.38), liblz4-1 (>= 0.0~r127), libreadline8t64 (>= 6.0), libssl3t64 (>= 3.0.0), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+      "Filename": "pool/main/p/postgresql-17/postgresql-client-17_17.12-1.pgdg24.04+1_amd64.deb",
+      "SHA256": "f34a296d8374df264afcb54cf2b171afe9bfad3b9971ea60a091db86ff6c8ded",
+      "Size": "2051048",
+      "Version": "17.12-1.pgdg24.04+1"
+    }
+  },
+  "reviewed_index_sha256": "5ec7df8a6b87280b937a5cbb5d69337450beb44c0ef6e1bbf8b0a25057db7aad",
+  "reviewed_inrelease_sha256": "f9c270a848bcd4c63fb71adaaf7837c9d410ef519713a776b7e41ea254edf8a7",
+  "suite": "noble-pgdg"
+}
